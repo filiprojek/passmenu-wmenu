@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+shopt -s nullglob globstar
+
+typeit=0
+if [[ $1 == "--type" ]]; then
+	typeit=1
+	shift
+fi
+
+# Detect session and typing backend
+if [[ -n $WAYLAND_DISPLAY ]]; then
+	typecmd="ydotool type --file -"
+elif [[ -n $DISPLAY ]]; then
+	typecmd="xdotool type --clearmodifiers --file -"
+else
+	echo "Error: No Wayland or X11 session detected." >&2
+	exit 1
+fi
+
+# Locate password store
+prefix=${PASSWORD_STORE_DIR:-$HOME/.password-store}
+cd "$prefix" || { echo "Error: password store not found: $prefix" >&2; exit 1; }
+
+# Build list of entries (strip .gpg and leading ./)
+mapfile -t password_files < <(find . -type f -name '*.gpg' -printf '%P\n' | sed 's/\.gpg$//' | sort)
+
+# Abort if empty
+(( ${#password_files[@]} == 0 )) && { echo "No passwords found in $prefix"; exit 1; }
+
+# Show menu with wmenu using your preferred appearance
+password=$(printf '%s\n' "${password_files[@]}" |
+	wmenu -F -i -l 16 -f "LiterationMono Nerd Font 12" -p "Pass:" \
+	-n bbbbbbff -N 222222ff -s eeeeeeff -S 444444ff -m eeeeeeff -M 444444ff)
+
+[[ -z $password ]] && exit 0
+
+# Copy or type password
+if (( typeit )); then
+	pass show "$password" | { IFS= read -r pass; printf %s "$pass"; } | eval "$typecmd"
+else
+	pass show -c "$password" 2>/dev/null
+fi
+
